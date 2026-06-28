@@ -1,0 +1,88 @@
+---
+# ── Service ───────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: churn-api
+  namespace: mlops
+  labels:
+    app: churn-api
+spec:
+  selector:
+    app: churn-api
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+# ── Ingress ───────────────────────────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: churn-api-ingress
+  namespace: mlops
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target:       /
+    nginx.ingress.kubernetes.io/proxy-read-timeout:   "60"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout:"10"
+    nginx.ingress.kubernetes.io/rate-limit:           "100"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: churn-api.example.com
+      http:
+        paths:
+          - path:     /
+            pathType: Prefix
+            backend:
+              service:
+                name: churn-api
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - churn-api.example.com
+      secretName: churn-api-tls
+---
+# ── Horizontal Pod Autoscaler ─────────────────────────────────────────────────
+# Scales 2→10 pods based on CPU and memory pressure.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: churn-api-hpa
+  namespace: mlops
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: churn-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type:               AverageUtilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type:               AverageUtilization
+          averageUtilization: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type:          Pods
+          value:         2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type:          Pods
+          value:         1
+          periodSeconds: 120
